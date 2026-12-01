@@ -11,6 +11,7 @@ from hoshino import R, log, sucmd, util
 from hoshino.typing import CommandSession
 
 from . import _pcr_data
+from ._roster import rebuild_roster
 
 logger = log.new_logger('chara', hoshino.config.DEBUG)
 UNKNOWN = 1000
@@ -35,14 +36,7 @@ class Roster:
     
     def update(self):
         importlib.reload(_pcr_data)
-        self._roster.clear()
-        for idx, names in _pcr_data.CHARA_NAME.items():
-            for n in names:
-                n = util.normalize_str(n)
-                if n not in self._roster:
-                    self._roster[n] = idx
-                else:
-                    logger.warning(f'priconne.chara.Roster: 出现重名{n}于id{idx}与id{self._roster[n]}')
+        rebuild_roster(self._roster, _pcr_data.CHARA_NAME, logger)
         self._all_name_list = self._roster.keys()
 
 
