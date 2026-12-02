@@ -2,6 +2,7 @@ import asyncio
 import os
 import random
 import re
+import tempfile
 from collections import defaultdict
 from functools import wraps
 
@@ -41,20 +42,26 @@ def _load_service_config(service_name):
 
 def _save_service_config(service):
     config_file = os.path.join(_service_config_dir, f'{service.name}.json')
-    with open(config_file, 'w', encoding='utf8') as f:
-        json.dump(
-            {
-                "name": service.name,
-                "use_priv": service.use_priv,
-                "manage_priv": service.manage_priv,
-                "enable_on_default": service.enable_on_default,
-                "visible": service.visible,
-                "enable_group": list(service.enable_group),
-                "disable_group": list(service.disable_group)
-            },
-            f,
-            ensure_ascii=False,
-            indent=2)
+    with tempfile.NamedTemporaryFile(mode='w', dir=_service_config_dir, encoding='utf8', delete=False) as f:
+        try:
+            json.dump(
+                {
+                    "name": service.name,
+                    "use_priv": service.use_priv,
+                    "manage_priv": service.manage_priv,
+                    "enable_on_default": service.enable_on_default,
+                    "visible": service.visible,
+                    "enable_group": list(service.enable_group),
+                    "disable_group": list(service.disable_group)
+                },
+                f,
+                ensure_ascii=False,
+                indent=2)
+            f.close()
+            os.replace(f.name, config_file)
+        finally:
+            if os.path.exists(f.name):
+                os.unlink(f.name)
 
 
 class ServiceFunc:
@@ -141,18 +148,24 @@ class Service:
     def get_bundles():
         return _service_bundle
 
+    def _set_group_enabled(self, group_id, enabled):
+        previously_enabled = group_id in self.enable_group
+        previously_disabled = group_id in self.disable_group
+        (self.enable_group.add if enabled else self.enable_group.discard)(group_id)
+        (self.disable_group.discard if enabled else self.disable_group.add)(group_id)
+        try:
+            _save_service_config(self)
+        except Exception:
+            (self.enable_group.add if previously_enabled else self.enable_group.discard)(group_id)
+            (self.disable_group.add if previously_disabled else self.disable_group.discard)(group_id)
+            raise
+        self.logger.info('Service %s is %s at group %s', self.name, 'enabled' if enabled else 'disabled', group_id)
+
     def set_enable(self, group_id):
-        self.enable_group.add(group_id)
-        self.disable_group.discard(group_id)
-        _save_service_config(self)
-        self.logger.info(f'Service {self.name} is enabled at group {group_id}')
+        self._set_group_enabled(group_id, True)
 
     def set_disable(self, group_id):
-        self.enable_group.discard(group_id)
-        self.disable_group.add(group_id)
-        _save_service_config(self)
-        self.logger.info(
-            f'Service {self.name} is disabled at group {group_id}')
+        self._set_group_enabled(group_id, False)
 
     def check_enabled(self, group_id):
         return bool( (group_id in self.enable_group) or (self.enable_on_default and group_id not in self.disable_group))

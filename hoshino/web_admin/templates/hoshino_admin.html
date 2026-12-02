@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ '实例管理' if panel == 'instance' else '群服务管理' }} · HoshinoBot</title>
+  <link rel="stylesheet" href="{{ url_for('pages.static', filename='admin.css') }}">
+  <script defer src="{{ url_for('pages.static', filename='admin.js') }}"></script>
+</head>
+<body data-panel="{{ panel }}" data-base="{{ base }}" data-group="{{ group }}" data-logged-in="{{ 'yes' if logged_in else 'no' }}">
+<main>
+  <header>
+    <div><a href="/">HoshinoBot</a><h1>{{ '实例管理' if panel == 'instance' else '群服务管理' }}</h1></div>
+    {% if logged_in %}<button type="button" id="logout">退出登录</button>{% endif %}
+  </header>
+  <p id="notice" role="status" aria-live="polite" hidden></p>
+  {% if panel == 'instance' %}<p id="restart-status" role="status" aria-live="polite" hidden></p>{% endif %}
+  {% if not logged_in %}
+    <section>
+      <h2>QQ 私聊验证</h2>
+      <p>验证码发送到你的 QQ 私聊，5 分钟内有效。</p>
+      <form id="login" method="post" action="{{ base }}/api/login/code">
+        {% if panel == 'group' %}
+          <label>群号<input name="gid" required value="{{ group }}" placeholder="超管可填 all"></label>
+        {% endif %}
+        <label>QQ 号<input name="qq" required inputmode="numeric" maxlength="16" autocomplete="username"></label>
+        <button type="submit">发送验证码</button>
+      </form>
+      <form id="verify" method="post" action="{{ base }}/api/login/verify" hidden>
+        <label>私聊验证码<input name="code" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button type="submit">登录</button>
+      </form>
+    </section>
+  {% elif panel == 'group' %}
+    <section>
+      <h2>目标群 <span id="group-label">{{ group }}</span></h2>
+      <form id="go-group" class="inline">
+        <label>转到其他群<input name="gid" required placeholder="输入群号"></label>
+        <button type="submit">转到</button>
+        <button type="button" id="find-groups">查找可管理群</button>
+      </form>
+      <ul id="group-links" hidden></ul>
+    </section>
+    <section id="group-services">
+      <h2>服务开关</h2>
+      <p>已包含隐藏服务。保存后立即生效。</p>
+      <ul id="services" class="services"></ul>
+    </section>
+  {% else %}
+    <section>
+      <div class="section-heading">
+        <h2>实例插件</h2>
+        <div class="inline">
+          <button type="button" id="refresh-modules">刷新</button>
+          <button type="button" id="organize">整理插件文件</button>
+        </div>
+      </div>
+      <p id="module-status" role="status">正在读取配置。</p>
+      <div id="preview" hidden>
+        <h3>整理预览</h3>
+        <p id="preview-info"></p>
+        <pre id="diff"></pre>
+        <button type="button" id="apply-organize">确认写入</button>
+        <button type="button" id="cancel-organize">关闭预览</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>文件夹</th><th>显示名</th><th>运行中</th><th>保存的状态</th></tr></thead>
+          <tbody id="modules"></tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>重启 HoshinoBot</h2>
+      <p>仅重启框架进程。重启后需要重新登录。</p>
+      <button type="button" id="restart"{% if not restart_supported %} disabled{% endif %}>重启服务</button>
+    </section>
+    <section>
+      <div class="section-heading">
+        <h2>应用日志</h2>
+        <button type="button" id="watch-logs">查看实时日志</button>
+      </div>
+      <pre id="logs" tabindex="0" hidden aria-label="实时应用日志"></pre>
+    </section>
+  {% endif %}
+</main>
+</body>
+</html>

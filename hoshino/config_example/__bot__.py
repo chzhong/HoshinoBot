@@ -8,6 +8,13 @@ PORT = 8080
 HOST = '127.0.0.1'      # 本地部署使用此条配置（QQ客户端和bot端运行在同一台计算机）
 # HOST = '0.0.0.0'      # 开放公网访问使用此条配置（不安全）
 
+# 管理后台允许的浏览器地址，可同时配置 HTTPS 和内网 HTTP。
+# WEB_ADMIN_ORIGINS = ['https://bot.example.com', 'http://192.168.1.20:8080']
+# TLS 在反向代理终止时填写代理的容器侧 IP/CIDR。
+# WEB_ADMIN_TRUSTED_PROXIES = ['172.18.0.2']
+# ACCESS_TOKEN = '与 OneBot 端一致的独立随机密钥'  # 可选，认证 OneBot 连接
+# WEB_BASE_URL = 'https://bot.example.com'  # 可选，旧网页群命令发送的入口
+
 DEBUG = False           # 调试模式
 
 WHITE_LIST = []
@@ -35,6 +42,10 @@ MODULES_ON = {
     'botmanage',
     'dice',
     'groupmaster',
+    # 'pages',            # 名称: 基础 Web
+    # 'xcw_web',          # 名称: 小仓唯公开页面
+    # 'group_admin_web',  # 名称: 群服务管理
+    # 'su_admin_web',     # 名称: 实例管理
     # 'hourcall',
     # 'kancolle',
     # 'mikan',

@@ -170,6 +170,23 @@ docker run -d --name hoshino -e SKIP_MODULE_DEPS=1 \
 
 先将 `hoshino/config/__bot__.py` 的插件列表、框架源码和插件源码更新到挂载目录，再发送命令。新进程会读取这些文件，依赖安装仍使用现有的安装流程。已在运行的容器首次部署此功能时，需重启容器一次以启用新版 `docker/start.sh`。按上述方式挂载整库的容器可直接读取新版脚本。
 
+#### Web 页面和管理后台
+
+在本地 `hoshino/config/__bot__.py` 的 `MODULES_ON` 中按需启用以下模块。
+
+- `pages` 提供首页和公共资源。旧 `/xcw*` 页面需要同时启用 `xcw_web`。
+- `group_admin_web` 提供 `/group_admin`。输入群号与 QQ 号，用机器人私聊发来的验证码登录。超管可用 `all` 查看机器人所在的群。
+- `su_admin_web` 提供 `/admin`。超管只填写 QQ 号，登录后可修改、整理实例插件配置、重启进程或查看实时应用日志。
+- `meme_web` 沿用现有独立入口。
+
+两套管理后台都需要 `pages` 和 `WEB_ADMIN_ORIGINS`。填写浏览器使用的地址，例如 `['https://bot.example.com', 'http://192.168.1.20:8080']`，不含路径或尾部斜杠。旧的单值 `WEB_ADMIN_ORIGIN` 仍可用。每个地址单独登录；普通 HTTP 不加密，请只用于可信内网。旧公开页面的群聊链接用独立的 `WEB_BASE_URL` 配置。
+
+TLS 在反向代理终止时，将代理到 Bot 的来源 IP/CIDR 加入 `WEB_ADMIN_TRUSTED_PROXIES`。代理保留原始 `Host`、覆盖设置 `X-Forwarded-Proto` 和 `X-Real-IP`，并限制直接访问后端端口。
+
+`ACCESS_TOKEN` 是可选的 OneBot 连接认证，Web 后台使用 QQ 私聊验证码登录。请将 OneBot 入口限制给可信客户端；若需要跨不可信网络连接 OneBot，请使用加密连接并配置客户端和服务端一致的 `ACCESS_TOKEN`。若部署只用反向 WebSocket，可在公开代理禁用 OneBot 的 `POST /`，首页 `GET /` 仍可访问。
+
+群级开关立即生效。实例级配置保存后需要重启。整理会先显示预览，显示名存为 `# 名称: …` 注释。Hoshino 进程重启会注销两个后台，发起 Web 重启的浏览器可以在 5 分钟内查看该次结果。日志从 `log/runtime.log` 实时读取，保留当前文件和三个轮转文件。反向代理需允许 SSE 持续传输，并关闭该路由的缓冲。
+
 #### 镜像升级（换 Python / Debian 版本）
 
 ```bash

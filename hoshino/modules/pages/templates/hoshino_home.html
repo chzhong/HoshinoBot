@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HoshinoBot</title>
+  <link rel="stylesheet" href="{{ url_for('pages.static', filename='admin.css') }}">
+</head>
+<body><main>
+  <h1>HoshinoBot</h1>
+  <p>基于 NoneBot 的 QQ 机器人框架。</p>
+  {% if xcw %}<p><a href="/xcwmain">浏览机器人主页</a></p>{% endif %}
+</main></body>
+</html>
