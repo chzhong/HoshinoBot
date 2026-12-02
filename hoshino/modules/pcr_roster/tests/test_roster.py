@@ -63,6 +63,15 @@ class FilesTest(unittest.IsolatedAsyncioTestCase):
         self.profiles.write_text('{"1001":{"名字":"自定义档案","手工字段":"保留"}}', encoding="utf-8")
         self.service = RosterService(self.destination, self.root / "state", self.autopcr, self.assets)
 
+    def test_profile_seed_is_used_only_when_generated_file_is_missing(self):
+        from core.catalog import load_files
+
+        seed = self.destination / "profile_seed.json"
+        seed.write_text('{"1001":{"名字":"默认档案"}}', encoding="utf-8")
+        self.assertEqual(load_files(self.destination).profiles[1001]["名字"], "自定义档案")
+        self.profiles.unlink()
+        self.assertEqual(load_files(self.destination).profiles[1001]["名字"], "默认档案")
+
     def add_static(self):
         source = self.autopcr.root / "autopcr/util/pcr_data.py"
         source.parent.mkdir(parents=True)

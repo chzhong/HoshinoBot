@@ -4,7 +4,7 @@ import asyncio
 import time
 
 from aiocqhttp.exceptions import ActionFailed, Error as OneBotError
-from quart import abort, jsonify, redirect
+from quart import abort, jsonify, redirect, request
 
 from hoshino import Service, get_self_ids, priv
 
@@ -38,11 +38,11 @@ class Groups:
                     raise
                 return None
 
-    async def directory(self):
+    async def directory(self, *, refresh=False):
         async with self.lock:
             bots = self.bots()
             previous, until, groups, complete = self.cached
-            if previous == bots and time.monotonic() < until:
+            if not refresh and previous == bots and time.monotonic() < until:
                 return groups, complete
             responses = await asyncio.gather(*(self._call(self.bot.get_group_list, self_id=sid)
                                                for sid in bots))
@@ -96,9 +96,9 @@ class Groups:
             abort(403, '您没有该群的管理权限，或机器人未连接。')
         return role[0]
 
-    async def choices(self, qq):
+    async def choices(self, qq, *, refresh=False):
         async def discover():
-            groups, complete = await self.directory()
+            groups, complete = await self.directory(refresh=refresh)
             if is_superuser(qq):
                 return {'manual': not complete, 'groups': self._rows(groups, groups)}
             if not complete or len(groups) > 12:
@@ -149,7 +149,7 @@ def register(bot, policy):
     @routes.get('/api/groups')
     async def choices():
         _, session = panel.current(touch=True)
-        return jsonify(await directory.choices(session.user))
+        return jsonify(await directory.choices(session.user, refresh=request.args.get('refresh') == '1'))
 
     @routes.get('/api/<gid>/services')
     async def services(gid):

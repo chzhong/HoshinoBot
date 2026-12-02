@@ -7,9 +7,12 @@
   --line: #d5dbe4;
   --link: #2355a5;
   --accent: #e8eefb;
+  --success: #176238;
+  --error: #a62636;
+  --neutral: #606b7b;
 }
 @media (prefers-color-scheme: dark) {
-  :root { color: #eff3fa; background: #151a23; --panel: #1e2633; --line: #3d4b60; --link: #a9c4ff; --accent: #303e58; }
+  :root { color: #eff3fa; background: #151a23; --panel: #1e2633; --line: #3d4b60; --link: #a9c4ff; --accent: #303e58; --success: #8bd9a5; --error: #ff9baa; --neutral: #bac5d5; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -29,6 +32,21 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .65rem .5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { white-space: nowrap; }
 td input { max-width: 13rem; }
+.switch-cell { width: 2.5rem; text-align: center; }
+input[type="checkbox"] { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--link); cursor: pointer; }
+input[type="checkbox"]:disabled { accent-color: var(--neutral); opacity: .55; cursor: default; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.module-name-cell { width: 36%; }
+.module-name-view, .module-name-editor, .module-status-detail { display: flex; align-items: center; gap: .4rem; }
+.module-label { display: block; min-width: 0; max-width: clamp(7rem, 30vw, 21rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon { display: inline-block; flex: 0 0 auto; width: 1rem; height: 1rem; vertical-align: middle; }
+.icon-button { display: inline-grid; place-items: center; flex: 0 0 auto; padding: .3rem; }
+.edit-name { opacity: 0; }
+.module-name-cell:hover .edit-name, .module-name-cell:focus-within .edit-name { opacity: 1; }
+@media (hover: none) { .edit-name { opacity: 1; } }
+.status-error { color: var(--error); font-weight: 600; }
+.status-success { color: var(--success); }
+.status-invalid { color: var(--neutral); }
 .table-wrap { overflow-x: auto; }
 pre { max-height: 28rem; overflow: auto; padding: .8rem; background: var(--accent); white-space: pre-wrap; overflow-wrap: anywhere; }
 p { line-height: 1.55; }

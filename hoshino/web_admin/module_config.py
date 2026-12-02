@@ -1,6 +1,7 @@
 """Inspect and edit the literal MODULES_ON assignment without executing it."""
 
 import ast
+from collections import Counter
 from dataclasses import dataclass
 import difflib
 import hashlib
@@ -16,12 +17,14 @@ import tokenize
 
 
 NAME = re.compile(r'[A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+')
+FOLDER_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_-]*')
 ENTRY_LINE = re.compile(
     r'(?P<indent>[ \t]*)(?P<disabled>#[ \t]*)?'
     r'''(?P<literal>'[^'\\]*'|"[^"\\]*")(?P<comma>[ \t]*,)?[ \t]*(?P<comment>\#.*)?'''
 )
-LABEL = re.compile(r'#\s*名称\s*:\s*(.*?)\s*')
+LABEL = re.compile(r'#\s*名称\s*[:：]\s*(.*?)\s*')
 PROTECTED = frozenset(('pages', 'su_admin_web'))
+DEPENDENCIES = {name: ('pages',) for name in ('xcw_web', 'group_admin_web', 'su_admin_web')}
 LOCK = threading.Lock()
 
 
@@ -57,16 +60,18 @@ def loadable_entries(directory):
     return entries
 
 
-def inventory(directory):
+def inventory(directory, *, include_invalid=False):
     result = {}
     for folder in sorted(directory.iterdir()):
-        if not NAME.fullmatch(folder.name) or not folder.is_dir():
+        if not FOLDER_NAME.fullmatch(folder.name) or not folder.is_dir():
             continue
         parent = folder / '__init__.py'
         if parent.is_file() and not _valid_python(parent):
+            if include_invalid:
+                result[folder.name] = []
             continue
         valid = [name for name, entry in loadable_entries(folder).items() if _valid_python(entry)]
-        if valid:
+        if valid or include_invalid:
             result[folder.name] = sorted(valid)
     return result
 
@@ -89,7 +94,12 @@ class Entry:
 
 def _label(comment):
     match = LABEL.fullmatch(comment or '')
-    return match[1] if match else ''
+    return match[1] if match else (comment or '').removeprefix('#').strip()
+
+
+def protected_modules(active, required):
+    return (PROTECTED | required
+            | {dep for name in active for dep in DEPENDENCIES.get(name, ())})
 
 
 def _offset(text, row, byte_column):
@@ -139,7 +149,10 @@ class ModuleConfig:
         active = getattr(parsed, 'elts', [])
         if any(not isinstance(item, ast.Constant) or not isinstance(item.value, str) for item in active):
             raise ConfigError('MODULES_ON 含有动态表达式，请手工处理。')
-        self.entries = [Entry(item.value, True, _label(comments.get(item.end_lineno)), item.lineno)
+        active_per_line = Counter(item.end_lineno for item in active)
+        self.entries = [Entry(item.value, True, _label(comments.get(item.end_lineno))
+                              if active_per_line[item.end_lineno] == 1
+                              else '', item.lineno)
                         for item in active]
         for row, comment in comments.items():
             match = ENTRY_LINE.fullmatch(comment)
@@ -191,11 +204,12 @@ class ModuleConfig:
         prefix = '' if entry.enabled else '# '
         return f'{indent}{prefix}{entry.name!r},'
 
-    def _protected(self, active):
-        if not PROTECTED.issubset(active):
-            raise ConfigError('必须保留 pages 和 su_admin_web 启用，请手工修复这两项。')
+    def _protected(self, active, required):
+        missing = protected_modules(active, required) - set(active)
+        if missing:
+            raise ConfigError('以下必需模块必须保持启用：' + '、'.join(sorted(missing)))
 
-    def organize(self, available):
+    def organize(self, available, required=PROTECTED):
         existing = self.effective_entries()
         entries = [existing.get(name, Entry(name, False)) for name in sorted(available)]
         active = [entry.name for entry in entries if entry.enabled]
@@ -210,11 +224,11 @@ class ModuleConfig:
             'removed_enabled': sorted(set(self.active) - available.keys()),
             'added_disabled': sorted(available.keys() - existing.keys()),
             'order_conflicts': list(dict.fromkeys(conflicts)),
-            'protected_missing': sorted(PROTECTED - set(active)),
+            'protected_missing': sorted(protected_modules(active, required) - set(active)),
         }
         return block, info
 
-    def edit(self, name, *, enabled=None, label=None):
+    def edit(self, name, *, enabled=None, label=None, required=PROTECTED):
         matches = [entry for entry in self.entries if entry.name == name]
         if len(matches) > 1:
             raise ConfigError('该插件有多条记录，请先预览整理。')
@@ -225,7 +239,8 @@ class ModuleConfig:
         changed = Entry(name, old.enabled if enabled is None else enabled,
                         old.label if label is None else label.strip(), old.row)
         active = [entry.name for entry in self.entries if entry.enabled and entry.name != name]
-        self._protected(active + ([name] if changed.enabled else []))
+        if enabled is not None:
+            self._protected(active + ([name] if changed.enabled else []), required)
         if matches and changed == old:
             return self.raw
         if len(self.lines) == 1:
@@ -240,8 +255,6 @@ class ModuleConfig:
             raise ConfigError('该条目未独占一行，请先预览整理。')
         indent = line_match['indent'] if line_match else '    '
         line = self._line(changed, indent)
-        comment = line_match['comment'] if line_match else ''
-        preserved = [indent + comment] if comment and not LABEL.fullmatch(comment) else []
         if changed.label:
             line += f'  # 名称: {changed.label}'
 
@@ -259,14 +272,15 @@ class ModuleConfig:
                     end = match.end('literal')
                     lines[last.row - 1] = lines[last.row - 1][:end] + ',' + lines[last.row - 1][end:]
         index = old.row - 1 if old.row else len(lines) - 1
-        lines[index:index + bool(old.row)] = [*preserved, line]
+        lines[index:index + bool(old.row)] = [line]
         return self._raw(self.newline.join(lines))
 
 
 class ModuleStore:
-    def __init__(self, path, modules):
+    def __init__(self, path, modules, required=()):
         self.path = Path(path)
         self.modules = Path(modules)
+        self.required = frozenset(required)
 
     def source(self):
         return ModuleConfig(self.path.read_bytes())
@@ -277,36 +291,44 @@ class ModuleStore:
             raise StaleConfig('配置已变化，请刷新后重试。')
         return source
 
-    def info(self):
-        source = self.source()
-        available = inventory(self.modules)
+    def _info(self, source, folders):
         entries = source.effective_entries()
+        protected = protected_modules(source.active, self.required)
         return {
             'version': source.revision,
             'pending_version': source.version,
             'modules': [{
                 'name': name, 'label': entries.get(name, Entry(name, False)).label,
-                'enabled': name in source.active, 'valid': name in available, 'protected': name in PROTECTED,
-            } for name in sorted(available.keys() | entries.keys())],
+                'enabled': name in source.active, 'valid': bool(folders.get(name)), 'protected': name in protected,
+                'directory_exists': name in folders, 'can_edit_name': bool(folders.get(name)) or name in entries,
+            } for name in sorted(folders.keys() | entries.keys() | protected)],
         }
+
+    def info(self):
+        return self._info(self.source(), inventory(self.modules, include_invalid=True))
 
     def edit(self, revision, name, changes):
         with LOCK:
             source = self._same_revision(revision)
-            if not isinstance(name, str) or name not in inventory(self.modules):
-                raise ConfigError('该插件没有可用入口。')
             if not changes or set(changes) - {'enabled', 'label'}:
                 raise ConfigError('请选择要修改的字段。')
             if 'enabled' in changes and not isinstance(changes['enabled'], bool):
                 raise ConfigError('启用状态无效。')
             if 'label' in changes and not isinstance(changes['label'], str):
                 raise ConfigError('显示名必须为文本。')
-            self._save(source, source.edit(name, **changes))
+            folders = inventory(self.modules, include_invalid=True)
+            if (not isinstance(name, str) or
+                    (not folders.get(name) and ('enabled' in changes or name not in source.effective_entries()))):
+                raise ConfigError('该插件没有可用入口。')
+            raw = source.edit(name, required=self.required, **changes)
+            result = ModuleConfig(raw)
+            self._save(source, raw)
+            return self._info(result, folders)
 
     def preview(self):
         source = self.source()
         available = inventory(self.modules)
-        _, info = source.organize(available)
+        _, info = source.organize(available, self.required)
         info.update(version=source.revision, inventory=self._fingerprint(available))
         return info
 
@@ -316,7 +338,7 @@ class ModuleStore:
             available = inventory(self.modules)
             if fingerprint != self._fingerprint(available):
                 raise StaleConfig('插件目录已变化，请重新预览。')
-            block, info = source.organize(available)
+            block, info = source.organize(available, self.required)
             if info['order_conflicts']:
                 raise ConfigError('整理会改变启用插件的加载顺序。')
             if info['protected_missing']:

@@ -65,7 +65,7 @@ class Panel:
 
     async def session(self):
         _, session = self.current()
-        return jsonify(csrf=session.csrf, superuser=is_superuser(session.user))
+        return jsonify(csrf=session.csrf, superuser=is_superuser(session.user), qq=str(session.user))
 
     async def logout(self):
         key, _ = self.current(csrf=True)

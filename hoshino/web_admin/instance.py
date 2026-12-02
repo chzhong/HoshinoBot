@@ -33,7 +33,8 @@ async def config_operation(action, *args):
 def register(bot, policy, *, store=None, receipts=None, connected=get_self_ids):
     if store is None:
         config_path = Path(config.__bot__.__file__).resolve()
-        store = ModuleStore(config_path, Path(__file__).resolve().parents[1] / 'modules')
+        store = ModuleStore(config_path, Path(__file__).resolve().parents[1] / 'modules',
+                            required=getattr(config, 'WEB_ADMIN_REQUIRED_MODULES', ()))
     if receipts is None:
         receipts = RestartReceipts(digest(str(store.path).encode()))
     boot = bot.server_app.extensions['hoshino_admin_boot']
@@ -79,6 +80,9 @@ def register(bot, policy, *, store=None, receipts=None, connected=get_self_ids):
     async def modules():
         panel.current(touch=True)
         info = await config_operation(store.info)
+        return module_response(info)
+
+    def module_response(info):
         info.update(active=sorted(boot.active), startup=boot.entries,
                     restart_supported=restart.enabled, pending=info['pending_version'] != boot.version)
         return jsonify(info)
@@ -90,8 +94,8 @@ def register(bot, policy, *, store=None, receipts=None, connected=get_self_ids):
         changes = body.get('changes')
         if not isinstance(changes, dict):
             abort(400, '修改内容无效。')
-        await config_operation(store.edit, body.get('version'), body.get('name'), changes)
-        return jsonify(ok=True)
+        info = await config_operation(store.edit, body.get('version'), body.get('name'), changes)
+        return module_response(info)
 
     @routes.post('/api/modules/organize/preview')
     async def preview():

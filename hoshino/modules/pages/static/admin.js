@@ -5,6 +5,9 @@ const el = id => document.getElementById(id);
 let csrf = '';
 let version = '';
 let stream = null;
+let groupUser = '';
+let moduleSaving = false;
+const moduleRows = new Map();
 
 function notice(text, id = 'notice') {
   const node = el(id);
@@ -56,6 +59,109 @@ function action(text, fn, disabled = false) {
   return button;
 }
 
+const icons = {
+  edit: 'M12 20h9 M16 4l4 4 M4 20l1-5L17 3a2.8 2.8 0 0 1 4 4L9 19z',
+  save: 'M4 12l5 5L20 6',
+  cancel: 'M6 6l12 12 M18 6L6 18',
+  success: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm-4-10 3 3 5-6',
+  warning: 'M12 3 2.7 19a1 1 0 0 0 .9 1.5h16.8a1 1 0 0 0 .9-1.5L12 3z M12 9v5 M12 17h.01',
+};
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('icon');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', icons[name]);
+  svg.append(path);
+  return svg;
+}
+
+function iconButton(name, label, fn) {
+  const button = action('', fn);
+  button.className = 'icon-button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.append(icon(name));
+  return button;
+}
+
+function checkbox(label, checked, locked, save) {
+  const control = make('input');
+  control.type = 'checkbox';
+  control.checked = checked;
+  control.disabled = locked;
+  control.setAttribute('aria-label', label);
+  control.addEventListener('change', async () => {
+    const chosen = control.checked;
+    control.disabled = true;
+    try {
+      control.checked = await save(chosen);
+    } catch (error) {
+      control.checked = !chosen;
+      notice(error.message);
+    } finally {
+      if (control.isConnected) control.disabled = locked;
+    }
+  });
+  return control;
+}
+
+function groupCacheKey(qq) {
+  return /^[1-9][0-9]{0,15}$/.test(qq || '') ? 'hoshino-manageable-groups:' + qq : '';
+}
+
+function storedGroups(qq) {
+  const key = groupCacheKey(qq);
+  if (!key) return [];
+  try {
+    const rows = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row.name === 'string'
+      && /^[1-9][0-9]{0,15}$/.test(row.id)).slice(0, 250) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function rememberGroups(qq, rows, replace) {
+  const key = groupCacheKey(qq);
+  if (!key) return;
+  const choices = new Map((replace ? [] : storedGroups(qq)).map(row => [row.id, row]));
+  for (const {id, name} of rows) {
+    if (/^[1-9][0-9]{0,15}$/.test(id)) choices.set(id, {id, name});
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify([...choices.values()].slice(0, 250)));
+  } catch (_) {
+    // Group IDs can still be entered by hand when browser storage is unavailable.
+  }
+  showGroupSuggestions(qq);
+}
+
+function showGroupSuggestions(qq) {
+  el('known-groups')?.replaceChildren(...storedGroups(qq).map(row => {
+    const option = make('option');
+    option.value = row.id;
+    option.label = row.name;
+    return option;
+  }));
+}
+
+const loginQQ = panel === 'group' ? el('login')?.elements.qq : null;
+if (loginQQ) {
+  loginQQ.addEventListener('input', () => showGroupSuggestions(loginQQ.value.trim()));
+  window.addEventListener('storage', () => showGroupSuggestions(loginQQ.value.trim()));
+  showGroupSuggestions(loginQQ.value.trim());
+  on('refresh-cached-groups', 'click', () => showGroupSuggestions(loginQQ.value.trim()));
+}
+
 on('login', 'submit', async e => {
   const fields = Object.fromEntries(new FormData(e.currentTarget));
   await api('login/code', fields);
@@ -72,8 +178,9 @@ on('logout', 'click', async () => {
   window.location.assign(base);
 });
 
-async function loadChoices() {
-  const result = await api('groups');
+async function loadChoices(refresh = false) {
+  const result = await api(refresh ? 'groups?refresh=1' : 'groups');
+  rememberGroups(groupUser, result.groups, !result.manual);
   const list = el('group-links');
   list.replaceChildren();
   list.hidden = !result.groups.length;
@@ -96,15 +203,20 @@ async function loadServices() {
   }
   const path = encodeURIComponent(group) + '/services';
   const {services} = await api(path);
+  if (!storedGroups(groupUser).some(row => row.id === group)) {
+    rememberGroups(groupUser, [{id: group, name: group}], false);
+  }
   el('services').replaceChildren(...services.map(service => {
     const row = make('li');
-    row.append(make('span', service.name + (service.hidden ? '（隐藏）' : '')));
-    row.append(action(service.enabled ? '已启用 · 禁用' : '已禁用 · 启用', async () => {
-      await api(path, {name: service.name, enabled: !service.enabled});
-      await loadServices();
+    const label = make('label');
+    const control = checkbox(service.name, service.enabled, !service.editable, async enabled => {
+      const result = await api(path, {name: service.name, enabled});
       notice('已保存群服务状态。');
-    }, !service.editable));
-    if (!service.editable) row.lastChild.textContent = service.enabled ? '已启用 · 只读' : '已禁用 · 只读';
+      return result.enabled;
+    });
+    label.append(control, make('span', service.name + (service.hidden ? '（隐藏）' : '')));
+    row.append(label);
+    if (!service.editable) row.append(make('small', '只读'));
     return row;
   }));
 }
@@ -113,49 +225,143 @@ on('go-group', 'submit', e => {
   const gid = e.currentTarget.elements.gid.value.trim();
   window.location.assign(base + '/' + encodeURIComponent(gid));
 });
-on('find-groups', 'click', loadChoices);
+on('find-groups', 'click', () => loadChoices(true));
+
+function updateModuleStatus(result) {
+  version = result.version;
+  el('module-status').textContent = result.pending ? '插件配置已保存，待重启生效。' : '运行中的模块列表与保存的配置一致。';
+  el('restart').disabled = !result.restart_supported;
+}
+
+async function saveModule(name, changes) {
+  if (moduleSaving) throw new Error('正在保存另一项插件设置，请稍后重试。');
+  moduleSaving = true;
+  try {
+    const result = await api('modules', {version, name, changes});
+    const updated = result.modules.find(row => row.name === name);
+    const previous = moduleRows.get(name);
+    if (updated && previous) previous.replaceWith(moduleRow(updated, result));
+    updateModuleStatus(result);
+    return updated;
+  } finally {
+    moduleSaving = false;
+  }
+}
+
+function moduleStatus(row, result) {
+  const state = make('td');
+  const outcome = result.startup[row.name];
+  let text, glyph;
+  if (!row.valid) {
+    text = row.directory_exists ? '无效：未检测到插件' : '无效：插件目录不存在';
+    glyph = 'warning';
+    state.className = 'status-invalid';
+  } else if (result.active.includes(row.name)) {
+    if (outcome?.failed?.length || outcome?.unavailable) {
+      text = '加载异常，请检查日志';
+      glyph = 'warning';
+      state.className = 'status-error';
+      if (outcome.failed?.length) state.title = outcome.failed.join('、');
+    } else {
+      text = '已加载';
+      glyph = 'success';
+      state.className = 'status-success';
+    }
+  }
+  if (text) {
+    const badge = make('span');
+    badge.className = 'module-status-detail';
+    badge.append(icon(glyph), make('span', text));
+    state.append(badge);
+  }
+  return state;
+}
+
+function nameCell(row) {
+  const cell = make('td');
+  cell.className = 'module-name-cell';
+  const view = make('span');
+  view.className = 'module-name-view';
+  const name = make('span', row.label);
+  name.className = 'module-label';
+  name.title = row.label;
+  view.append(name);
+  cell.append(view);
+  if (!row.can_edit_name) return cell;
+
+  const edit = iconButton('edit', '编辑 ' + row.name + ' 的名称', () => {
+    const editor = make('span');
+    editor.className = 'module-name-editor';
+    const input = make('input');
+    input.value = row.label;
+    input.placeholder = row.name;
+    input.maxLength = 80;
+    input.setAttribute('aria-label', row.name + ' 的显示名');
+    const close = () => {
+      editor.remove();
+      view.hidden = false;
+      edit.focus();
+    };
+    const cancel = iconButton('cancel', '取消编辑', close);
+    const confirm = iconButton('save', '保存名称', async () => {
+      const label = input.value.trim();
+      if (label === row.label) {
+        close();
+        return;
+      }
+      cancel.disabled = true;
+      input.disabled = true;
+      try {
+        await saveModule(row.name, {label});
+        notice('显示名已保存。');
+        moduleRows.get(row.name)?.querySelector('.edit-name')?.focus();
+      } finally {
+        cancel.disabled = false;
+        input.disabled = false;
+      }
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) confirm.click();
+      if (event.key === 'Escape') cancel.click();
+    });
+    editor.append(input, confirm, cancel);
+    view.hidden = true;
+    cell.append(editor);
+    input.focus();
+  });
+  edit.classList.add('edit-name');
+  view.append(edit);
+  return cell;
+}
+
+function moduleRow(row, result) {
+  const tr = make('tr');
+  const toggle = make('td');
+  toggle.className = 'switch-cell';
+  const locked = !row.valid || (row.protected && row.enabled);
+  const control = checkbox('启用 ' + row.name, row.enabled, locked, async enabled => {
+    const updated = await saveModule(row.name, {enabled});
+    notice('已保存插件配置。');
+    return updated.enabled;
+  });
+  if (row.protected) toggle.title = '必需模块，启用后不能从后台停用';
+  toggle.append(control);
+  tr.append(toggle, make('td', row.name), nameCell(row), moduleStatus(row, result));
+  moduleRows.set(row.name, tr);
+  return tr;
+}
 
 async function loadModules() {
   try {
     const result = await api('modules');
-    version = result.version;
-    el('module-status').textContent = result.pending ? '插件配置已保存，待重启生效。' : '运行中的模块列表与保存的配置一致。';
-    el('restart').disabled = !result.restart_supported;
+    updateModuleStatus(result);
     const modules = new Map(result.modules.map(row => [row.name, row]));
     for (const name of result.active) {
       if (!modules.has(name)) modules.set(name, {name, label: '', enabled: false, valid: false});
     }
-    el('modules').replaceChildren(...[...modules.values()].sort((a, b) => a.name.localeCompare(b.name)).map(row => {
-      const tr = make('tr');
-      const outcome = result.startup[row.name];
-      const status = !result.active.includes(row.name) ? '未加载'
-        : outcome?.failed?.length || outcome?.unavailable ? '加载异常' : '已加载';
-      const name = make('td', row.name + (row.valid ? '' : '（无有效入口）'));
-      const label = make('td');
-      const input = make('input');
-      input.value = row.label;
-      input.placeholder = row.name;
-      input.maxLength = 80;
-      input.disabled = !row.valid;
-      input.setAttribute('aria-label', row.name + ' 的显示名');
-      const save = changes => api('modules', {version, name: row.name, changes});
-      const labelButton = action('保存名称', async () => {
-        await save({label: input.value});
-        await loadModules();
-        notice('显示名已保存。');
-      }, !row.valid);
-      label.append(input, labelButton);
-      const enabled = make('td');
-      enabled.append(action(row.enabled ? '已启用 · 停用' : '已停用 · 启用', async () => {
-        await save({enabled: !row.enabled});
-        await loadModules();
-      }, !row.valid || (row.protected && row.enabled)));
-      if (row.protected) enabled.append(make('small', ' 后台依赖'));
-      const running = make('td', status);
-      if (outcome?.failed?.length) running.title = outcome.failed.join('、');
-      tr.append(name, label, running, enabled);
-      return tr;
-    }));
+    moduleRows.clear();
+    el('modules').replaceChildren(...[...modules.values()].sort((a, b) => a.name.localeCompare(b.name))
+      .map(row => moduleRow(row, result)));
     el('organize').disabled = false;
   } catch (error) {
     el('module-status').textContent = error.message;
@@ -283,5 +489,9 @@ on('watch-logs', 'click', () => {
 if (panel === 'instance') pollRestart();
 if (loggedIn === 'yes') api('session').then(result => {
   csrf = result.csrf;
+  if (panel === 'group') {
+    groupUser = result.qq;
+    showGroupSuggestions(groupUser);
+  }
   return panel === 'group' ? loadServices() : loadModules();
 }).catch(error => notice(error.message));

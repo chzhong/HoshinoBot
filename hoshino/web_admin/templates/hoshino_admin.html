@@ -21,10 +21,11 @@
       <p>验证码发送到你的 QQ 私聊，5 分钟内有效。</p>
       <form id="login" method="post" action="{{ base }}/api/login/code">
         {% if panel == 'group' %}
-          <label>群号<input name="gid" required value="{{ group }}" placeholder="超管可填 all"></label>
+          <label>群号<input name="gid" required value="{{ group if group != 'all' else '' }}" list="known-groups" placeholder="输入或选择群号"></label>
         {% endif %}
         <label>QQ 号<input name="qq" required inputmode="numeric" maxlength="16" autocomplete="username"></label>
         <button type="submit">发送验证码</button>
+        {% if panel == 'group' %}<button type="button" id="refresh-cached-groups">刷新已缓存群</button>{% endif %}
       </form>
       <form id="verify" method="post" action="{{ base }}/api/login/verify" hidden>
         <label>私聊验证码<input name="code" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code"></label>
@@ -35,9 +36,9 @@
     <section>
       <h2>目标群 <span id="group-label">{{ group }}</span></h2>
       <form id="go-group" class="inline">
-        <label>转到其他群<input name="gid" required placeholder="输入群号"></label>
+        <label>转到其他群<input name="gid" required list="known-groups" placeholder="输入或选择群号"></label>
         <button type="submit">转到</button>
-        <button type="button" id="find-groups">查找可管理群</button>
+        <button type="button" id="find-groups">刷新可管理群</button>
       </form>
       <ul id="group-links" hidden></ul>
     </section>
@@ -65,7 +66,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>文件夹</th><th>显示名</th><th>运行中</th><th>保存的状态</th></tr></thead>
+          <thead><tr><th class="switch-cell"><span class="visually-hidden">启用</span></th><th>插件</th><th>名称</th><th>状态</th></tr></thead>
           <tbody id="modules"></tbody>
         </table>
       </div>
@@ -84,5 +85,6 @@
     </section>
   {% endif %}
 </main>
+{% if panel == 'group' %}<datalist id="known-groups"></datalist>{% endif %}
 </body>
 </html>

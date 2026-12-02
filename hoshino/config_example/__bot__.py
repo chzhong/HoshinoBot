@@ -10,6 +10,7 @@ HOST = '127.0.0.1'      # 本地部署使用此条配置（QQ客户端和bot端�
 
 # 管理后台允许的浏览器地址，可同时配置 HTTPS 和内网 HTTP。
 # WEB_ADMIN_ORIGINS = ['https://bot.example.com', 'http://192.168.1.20:8080']
+# WEB_ADMIN_REQUIRED_MODULES = ['botmanage']  # 可选，后台禁止停用这些模块
 # TLS 在反向代理终止时填写代理的容器侧 IP/CIDR。
 # WEB_ADMIN_TRUSTED_PROXIES = ['172.18.0.2']
 # ACCESS_TOKEN = '与 OneBot 端一致的独立随机密钥'  # 可选，认证 OneBot 连接

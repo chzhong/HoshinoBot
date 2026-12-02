@@ -2,6 +2,7 @@ import os
 import json
 
 
+PROFILE_SEED = os.path.join(os.path.dirname(__file__), 'profile_seed.json')
 CHARA_NAME = {}
 CHARA_PROFILE = {}
 
@@ -28,8 +29,12 @@ class CharaMaster:
             CHARA_NAME[int(id)] = chara_name_str[id]
         
         # load CHARA_PROFILE
-        with open(self.chara_profile_path, 'r', encoding='utf-8') as f:
-            chara_profile_str = json.load(f)
+        try:
+            profiles = open(self.chara_profile_path, 'r', encoding='utf-8')
+        except FileNotFoundError:
+            profiles = open(PROFILE_SEED, 'r', encoding='utf-8')
+        with profiles:
+            chara_profile_str = json.load(profiles)
         global CHARA_PROFILE
         for id in chara_profile_str:
             CHARA_PROFILE[int(id)] = chara_profile_str[id]

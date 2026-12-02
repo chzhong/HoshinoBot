@@ -181,11 +181,13 @@ def write_bytes(path, data):
 
 
 def load_files(directory):
-    def load(filename, validate):
+    def load(filename, validate, fallback=None):
         path = directory / filename
+        if fallback and not path.exists():
+            path = directory / fallback
         return validate(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
 
-    return Catalog(load("CHARA_NAME.json", names_from), load("CHARA_PROFILE.json", profiles_from))
+    return Catalog(load("CHARA_NAME.json", names_from), load("CHARA_PROFILE.json", profiles_from, "profile_seed.json"))
 
 
 def save_files(directory, before, after):

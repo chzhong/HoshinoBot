@@ -4,7 +4,7 @@ HoshinoBot `clan` 分支的独立插件。无需启用 `priconne` 或 `priconne.
 
 ## 部署
 
-1. 保留并备份现有的 `hoshino/modules/priconne/CHARA_NAME.json`、`CHARA_PROFILE.json`。机器人用户需要能写入这两个文件所在的目录，以及 `RES_DIR/img/priconne/unit/`、`~/.hoshino/pcr_roster/`。`CHARA_PROFILE.json` 在 `clan` 分支是 Git 跟踪文件，不要把部署环境生成的改动混进代码提交。
+1. 保留并备份现有的 `hoshino/modules/priconne/CHARA_NAME.json`、`CHARA_PROFILE.json`。机器人用户需要能写入这两个文件所在的目录，以及 `RES_DIR/img/priconne/unit/`、`~/.hoshino/pcr_roster/`。这两个生成文件由 Git 忽略；缺少档案文件时从 `profile_seed.json` 读取默认档案。由仍追踪 `CHARA_PROFILE.json` 的旧版本升级前，请先备份现有档案，更新后恢复自己的副本。
 2. 用 Hoshino 实际运行的 Python 安装本目录 `requirements.txt`。它只加 `UnityPy`，不要求升级 Pydantic；PNG 处理使用 Hoshino 已有的 Pillow。
 3. 在 `MODULES_ON` 中加入 `pcr_roster`，放在两版报刀插件之前。重启后确认日志出现 `Succeeded to import "hoshino.modules.pcr_roster.entry"`，再发 `花名册状态`；需要立即更新时发 `同步花名册`。兼容方法在插件加载时安装，日常同步不需要重启。
 

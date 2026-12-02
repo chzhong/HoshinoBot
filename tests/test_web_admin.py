@@ -113,6 +113,47 @@ class ModulesTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(module_config.ConfigError):
                 module_config.ModuleConfig(text)
 
+    def test_legacy_labels_invalid_reasons_and_required_modules(self):
+        for name in ('pcr-rank', 'groupmanager'):
+            (self.modules / name).mkdir()
+            (self.modules / name / 'entry.py').touch()
+        legacy = ("MODULES_ON = {\n"
+                  "    'pages',#网页端\n"
+                  "    'su_admin_web',  # 名称：实例管理\n"
+                  "    'groupmanager',#群管插件\n"
+                  "    #'pcr-rank',#自动更新rank\n"
+                  "    #'gone',#目录不存在\n"
+                  "    #'retired',\n"
+                  "}\n").encode()
+        self.config.write_bytes(legacy)
+        self.store = module_config.ModuleStore(self.config, self.modules, required=['groupmanager'])
+        info = self.store.info()
+        entries = {item['name']: item for item in info['modules']}
+        self.assertEqual(entries['pcr-rank']['label'], '自动更新rank')
+        self.assertTrue(entries['pcr-rank']['valid'])
+        self.assertFalse(entries['pcr-rank']['enabled'])
+        self.assertEqual(entries['pages']['label'], '网页端')
+        self.assertEqual(entries['su_admin_web']['label'], '实例管理')
+        self.assertTrue(entries['groupmanager']['protected'])
+        self.assertTrue(entries['retired']['directory_exists'])
+        self.assertFalse(entries['retired']['valid'])
+        self.assertFalse(entries['gone']['directory_exists'])
+        for mod in ('pages', 'groupmanager'):
+            with self.assertRaises(module_config.ConfigError):
+                self.store.edit(info['version'], mod, {'enabled': False})
+        for mod in ('retired', 'gone'):
+            with self.assertRaises(module_config.ConfigError):
+                self.store.edit(info['version'], mod, {'enabled': True})
+        new_info = self.store.edit(info['version'], 'pcr-rank', {'label': '自动更新 Rank'})
+        self.assertNotEqual(info['version'], new_info['version'])
+        self.assertEqual(info['pending_version'], new_info['pending_version'])
+        self.assertIn("# 'pcr-rank',  # 名称: 自动更新 Rank", self.config.read_text('utf-8'))
+        self.assertNotIn('#自动更新rank', self.config.read_text('utf-8'))
+        preview = self.store.preview()
+        self.store.apply(preview['version'], preview['inventory'])
+        self.assertIn('群管插件', self.config.read_text('utf-8'))
+        self.assertNotIn('gone', self.config.read_text('utf-8'))
+
 
 class FakeBot:
     def __init__(self):
@@ -123,12 +164,14 @@ class FakeBot:
         self.sms = []
         self.roles = {20: {200: 'admin', 201: 'member'}, 30: {200: 'member'}}
         self.member_calls = []
+        self.group_list_calls = 0
 
     async def send_private_msg(self, *, self_id, user_id, message):
         code = re.search(r'[0-9]{8}', message)[0]
         self.sms.append((user_id, code))
 
     async def get_group_list(self, **_):
+        self.group_list_calls += 1
         return [{'group_id': gid, 'group_name': str(gid)} for gid in self.roles]
 
     async def get_group_member_info(self, *, group_id, user_id, **_):
@@ -219,7 +262,11 @@ class PanelsTest(unittest.IsolatedAsyncioTestCase):
         _, token, payload = await self.login('/group_admin', 200, 20)
         self.assertEqual(payload['next'], '/group_admin/20')
         _, other = self.application()
-        self.assertEqual((await self.req('/group_admin/20', client=other)).status_code, 200)
+        login = await self.req('/group_admin/20', client=other)
+        self.assertEqual(login.status_code, 200)
+        html = await login.get_data(as_text=True)
+        self.assertNotIn('超管可填', html)
+        self.assertIn('list="known-groups"', html)
         self.assertEqual((await self.req('/admin/api/modules')).status_code, 401)
         page = await self.req('/group_admin/20')
         self.assertIn('服务开关', await page.get_data(as_text=True))
@@ -244,6 +291,10 @@ class PanelsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(token)
         data = await (await self.req('/group_admin/api/groups')).get_json()
         self.assertEqual([row['id'] for row in data['groups']], ['20'])
+        calls = self.bot.group_list_calls
+        refresh = await self.req('/group_admin/api/groups?refresh=1')
+        self.assertEqual(refresh.status_code, 200)
+        self.assertEqual(self.bot.group_list_calls, calls + 1)
         directory = groups.Groups(self.bot)
         self.bot.roles.update({gid: {} for gid in range(500, 515)})
         self.bot.member_calls.clear()
