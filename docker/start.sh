@@ -7,6 +7,11 @@ STAMP="${HOME}/.venv-build-stamp"
 MARKER="${HOME}/.modules-deps-installed"
 BASE_REQ="/opt/hoshinobot-base/requirements.txt"
 FRAMEWORK_REQ="${APP_ROOT}/requirements.txt"
+# Matches hoshino/restart.py. All other exit codes end the container entrypoint.
+RESTART_EXIT_CODE=75
+bot_pid=""
+stop_status=0
+pycache_dir=""
 
 banner() {
     echo "========================================"
@@ -97,7 +102,49 @@ install_module_deps() {
 
 on_exit() {
     local code=$?
+    if [[ -n "$pycache_dir" ]]; then
+        rmdir -- "$pycache_dir" || true
+    fi
     banner "HoshinoBot 已退出 (code=${code})"
+}
+
+stop_bot() {
+    stop_status="$1"
+    if [[ -n "$bot_pid" ]]; then
+        kill -TERM "$bot_pid" 2>/dev/null || true
+    fi
+}
+
+run_bot() {
+    local code
+    # -B keeps this private cache directory empty across child processes.
+    pycache_dir="$(mktemp -d)"
+    while (( stop_status == 0 )); do
+        HOSHINO_SUPERVISED_RESTART=1 "${VENV}/bin/python" \
+            -B -X "pycache_prefix=${pycache_dir}" run.py &
+        bot_pid=$!
+        if (( stop_status != 0 )); then
+            # A stop signal may arrive before the child's PID is recorded.
+            stop_bot "$stop_status"
+        fi
+
+        code=0
+        wait "$bot_pid" || code=$?
+        if (( stop_status != 0 )); then
+            # A trapped signal can interrupt wait before the child has exited.
+            while kill -0 "$bot_pid" 2>/dev/null; do
+                wait "$bot_pid" || true
+            done
+            return "$stop_status"
+        fi
+        bot_pid=""
+
+        if (( code != RESTART_EXIT_CODE )); then
+            return "$code"
+        fi
+        banner "HoshinoBot 正在重启"
+    done
+    return "$stop_status"
 }
 
 banner "HoshinoBot 启动准备"
@@ -108,5 +155,7 @@ install_module_deps
 banner "HoshinoBot 正在运行"
 
 trap on_exit EXIT
+trap 'stop_bot 143' TERM
+trap 'stop_bot 130' INT
 cd "$APP_ROOT"
-"${VENV}/bin/python" run.py
+run_bot

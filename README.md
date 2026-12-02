@@ -164,6 +164,12 @@ docker run -d --name hoshino -e SKIP_MODULE_DEPS=1 \
 # 之后：docker exec -u pcrbot hoshino /HoshinoBot/docker/reinstall-module-deps.sh
 ```
 
+#### 仅重启 HoshinoBot
+
+在 `MODULES_ON` 中启用 `botmanage` 后，超管可私聊发送 `restart`（也可用 `reload`、`reboot`、`重启` 或 `重载`）。如果部署设置了非空命令前缀，需要一并发送。机器人会先回复，再由 `docker/start.sh` 启动新的 Python 进程。容器保持运行，反向 WebSocket 会短暂断开，由 QQ 客户端按其配置重连。
+
+先将 `hoshino/config/__bot__.py` 的插件列表、框架源码和插件源码更新到挂载目录，再发送命令。新进程会读取这些文件，依赖安装仍使用现有的安装流程。已在运行的容器首次部署此功能时，需重启容器一次以启用新版 `docker/start.sh`。按上述方式挂载整库的容器可直接读取新版脚本。
+
 #### 镜像升级（换 Python / Debian 版本）
 
 ```bash
