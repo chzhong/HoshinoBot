@@ -18,13 +18,13 @@ ROOT_MANIFEST = "manifest/manifest_assetmanifest"
 MAINTENANCE_HEADERS = {
     # Public Android client metadata, as used by autopcr's anonymous request.
     "User-Agent": "Dalvik/2.1.0 (Linux, U, Android 5.1.1, PCRT00 Build/LMY48Z)",
-    "X-Unity-Version": "2021.3.20f1c1", "APP-VER": "11.7.2", "BATTLE-LOGIC-VERSION": "4",
+    "X-Unity-Version": "2021.3.20f1c1", "APP-VER": "12.6.1", "BATTLE-LOGIC-VERSION": "4",
     "BUNDLE-VER": "", "DEVICE": "2", "DEVICE-NAME": "OPPO PCRT00", "EXCEL-VER": "1.0.0",
     "GRAPHICS-DEVICE-NAME": "Adreno (TM) 640", "IP-ADDRESS": "10.0.2.15", "KEYCHAIN": "",
     "LOCALE": "CN", "PLATFORM-OS-VERSION": "Android OS 5.1.1 / API-22 (LMY48Z/rel.se.infra.20200612.100533)",
     "REGION-CODE": "", "RES-VER": "10002200", "SHORT-UDID": "0", "CHANNEL-ID": "1",
     "DEVICE-ID": md5(b"hoshino-pcr-roster").hexdigest(), "PLATFORM": "2", "PLATFORM-ID": "2",
-    "RES-KEY": "ab00a0a6dd915a052a2ef7fd649083e5",
+    "RES-KEY": "d145b29050641dac2f8b19df0afe0e59",
 }
 ASSET_NAME = re.compile(r"(?:manifest/[\w.-]+|a/[\w.-]+)", re.ASCII)
 RESOURCE_MANIFEST = re.compile(r"manifest/(?:masterdata|icon|unit|unit_icon)_assetmanifest(?:_s)?")
