@@ -71,9 +71,13 @@ def describe(status):
     if not status:
         return "花名册：暂无成功同步记录。"
     note = f"\n提示：{status['note']}" if status.get("note") else ""
+    version_check = ""
+    if status.get("client_version"):
+        official = status.get("official_version") or "未确认"
+        version_check = f"查询用客户端版本：{status['client_version']}，官服资源版本：{official}\n"
     return (f"花名册：{status.get('names', 0)} 名角色，{status.get('profiles', 0)} 份档案\n"
             f"来源：{status.get('source', '未知')}，资源版本：{status.get('version') or '未知'}\n"
-            f"上次同步：{status.get('at', '未知')}（北京时间）{note}")
+            f"{version_check}上次同步：{status.get('at', '未知')}（北京时间）{note}")
 
 
 async def sync_once():
@@ -84,6 +88,7 @@ async def sync_once():
             refresh_runtime(catalog)
             status = {"at": datetime.now(CHINA).strftime("%Y-%m-%d %H:%M:%S"),
                       "source": selected.data.source, "version": selected.data.version,
+                      "client_version": selected.client_version, "official_version": selected.official_version,
                       "names": len(catalog.names), "profiles": len(catalog.profiles), "note": selected.note}
             try:
                 await asyncio.to_thread(save_status, status)

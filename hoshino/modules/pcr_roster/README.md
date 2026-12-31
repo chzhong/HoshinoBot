@@ -17,13 +17,13 @@ HoshinoBot `clan` 分支的独立插件。无需启用 `priconne` 或 `priconne.
 - `PCR_ROSTER_AUTOPCR_ROOT`：autopcr 仓库根目录（包含 `autopcr/util/pcr_data.py`），也接受 autopcr Python 包目录（包含 `util/pcr_data.py`）。
 - `PCR_ROSTER_AUTOPCR_CACHE`：缓存父目录（包含 `db/<资源版本>.db` 和 `image/unit_icon_unit_<ID><星级>1.png`）。不设置时检查 autopcr 仓库的 `cache/`。
 
-Docker 可分别只读挂载 autopcr 的源码资料和缓存里的 `db`、`image` 子目录，不需要共享账号目录或访问 autopcr 的 Web 服务。插件不会执行 `pcr_data.py`，也不写 autopcr 的缓存。
+Docker 可分别只读挂载 autopcr 的源码资料和缓存里的 `db`、`image` 子目录。若要复用客户端版本，再只读挂载缓存根目录下的 `version.txt`。花名册会从该文件、`constants.py` 中的字面量 `DEFAULT_APP_VERSION` 及内置版本中选较新的客户端版本发起查询，避免被旧缓存降级。插件不执行 autopcr 源码，不写其缓存，也不需要账号目录或 Web 服务。
 
-同步会检查国服游戏资源版本，优先复用可用的 autopcr 主数据库；没有对应缓存时从官方资源下载。本地首选名、别名和档案手工字段保留，官服资料用来补齐。上游失败时会报告正在使用缓存或静态资料，不用空结果覆盖原数据。首次冷启动会下载主数据库；后续复用 `~/.hoshino/pcr_roster/` 下按版本保存的文件。
+同步查的是公开国服维护接口，无需登录，与机器人用户所在的渠道服无关。主数据库以 `manifest_ver` 为准，`required_manifest_ver` 不用于数据库比较或下载。同步优先复用合适的 autopcr 主数据库，没有对应缓存时从官方资源下载。本地首选名、别名和档案手工字段保留，官服资料用来补齐。上游失败时会报告正在使用缓存或静态资料，不用空结果覆盖原数据。下载的主数据库按版本保存在 `~/.hoshino/pcr_roster/`。
 
 ## 命令
 
-- `花名册状态`：看上次同步的来源、版本、时间及数量。
+- `花名册状态`：看上次同步的来源、实际使用的资源版本、查询用客户端版本和官服确认版本，以及同步时间和数量。
 - `同步花名册`：立即同步。插件还会在启动后和每天北京时间 16:05 检查；同步不下载全量头像。
 - `下载所有角色头像`：后台补齐角色的 1、3、6 星资源。已有有效 PNG 不重复下载，缺失星级单独计数；失败可重跑。下载前优先复用 autopcr 的图片缓存。
 

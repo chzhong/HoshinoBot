@@ -18,7 +18,10 @@ sys.path.insert(0, str(PLUGIN))
 
 from core.catalog import Profile, quote_identifier as quote, read_catalog
 from core.icons import IconDownloader, asset_name, ensure_placeholder, icon_name, install_icon_compat, valid_png
-from core.official import CATEGORY, DEFAULT_CDN, MASTER, ROOT_MANIFEST, OfficialAssets, Release, parse_release
+from core.official import (
+    CATEGORY, DEFAULT_APP_VERSION, DEFAULT_CDN, MAINTENANCE_HEADERS, MASTER, ROOT_MANIFEST,
+    MaintenanceError, OfficialAssets, Release, parse_release,
+)
 from core.service import AutopcrFiles, RosterService
 
 
@@ -113,6 +116,80 @@ class FilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selected.data.version, VERSION - 1)
         self.assertIn("无法确认官服版本", selected.note)
 
+    async def test_maintenance_error_reports_code_and_selected_cache(self):
+        version = 202612301946
+        master_fixture(self.autopcr.cache / "db" / f"{version}.db")
+        raw = {
+            "data_headers": {"result_code": 107},
+            "data": {"server_error": {"status": 3, "message": "不写入日志的原始内容"}},
+        }
+        request = Mock(return_value=json.dumps(raw).encode())
+        self.service.assets = OfficialAssets(self.root / "state", request=request)
+        selected = await self.service.select()
+        self.assertEqual(selected.data.version, version)
+        self.assertIsNone(selected.official_version)
+        self.assertIn("错误码 107，状态 3", selected.note)
+        self.assertIn(f"使用本地 autopcr 主数据库（资源版本 {version}）", selected.note)
+        self.assertNotIn(raw["data"]["server_error"]["message"], selected.note)
+        request.assert_called_once()
+
+    async def test_uses_autopcr_client_version_without_confusing_resource_versions(self):
+        self.autopcr.cache.mkdir()
+        (self.autopcr.cache / "version.txt").write_text("13.2.1\n", encoding="utf-8")
+        master_fixture(self.autopcr.cache / "db" / f"{VERSION + 1}.db")
+        (self.autopcr.cache / "db" / f"{VERSION + 2}.db").write_bytes(b"incomplete download")
+        request = Mock(return_value=json.dumps({"data": {"manifest_ver": str(VERSION)}}).encode())
+        self.service.assets = OfficialAssets(self.root / "state", request=request)
+
+        selected = await self.service.select()
+
+        self.assertEqual(selected.client_version, "13.2.1")
+        self.assertEqual(selected.official_version, VERSION)
+        self.assertEqual(selected.data.version, VERSION + 1)
+        self.assertEqual(request.call_args.kwargs["headers"]["APP-VER"], "13.2.1")
+        self.assertEqual(request.call_args.kwargs["headers"]["RES-VER"], MAINTENANCE_HEADERS["RES-VER"])
+        self.assertEqual(MAINTENANCE_HEADERS["APP-VER"], DEFAULT_APP_VERSION)
+
+    def test_stale_or_invalid_autopcr_client_version(self):
+        self.autopcr.cache.mkdir()
+        version_file = self.autopcr.cache / "version.txt"
+        version_file.write_text("11.7.2", encoding="utf-8")
+        self.assertEqual(self.autopcr.client_version(), DEFAULT_APP_VERSION)
+        constants = self.autopcr.root / "autopcr/constants.py"
+        constants.parent.mkdir(parents=True)
+        constants.write_text('DEFAULT_APP_VERSION = "13.2.0"\nraise RuntimeError("never import")\n',
+                             encoding="utf-8")
+        self.assertEqual(self.autopcr.client_version(), "13.2.0")
+        version_file.write_text("13.2.1\ninvalid", encoding="utf-8")
+        self.assertEqual(self.autopcr.client_version(), "13.2.0")
+
+    def test_maintenance_errors_distinguish_json_and_missing_version(self):
+        for payload, error in (
+            (b"<html>", "不是有效 JSON"),
+            (b'{"data":{}}', "未返回有效资源版本"),
+            (b'{"data":{"required_manifest_ver":"202612301934"}}', "manifest_ver"),
+        ):
+            with self.subTest(payload=payload), self.assertRaisesRegex(MaintenanceError, error):
+                parse_release(payload)
+
+    async def test_new_database_is_selected_even_if_cache_meets_session_version(self):
+        session_version, cached_version, latest = 202612301934, 202612301946, 202612302145
+        master_fixture(self.autopcr.cache / "db" / f"{cached_version}.db")
+        official = self.root / "official.db"
+        master_fixture(official)
+        request = Mock(return_value=json.dumps({"data": {
+            "manifest_ver": str(latest), "required_manifest_ver": str(session_version),
+        }}).encode())
+        assets = OfficialAssets(self.root / "state", request=request)
+        self.service.assets = assets
+        assets.catalog = AsyncMock(return_value=read_catalog(official, latest, "官服主数据库"))
+
+        selected = await self.service.select()
+
+        self.assertEqual(selected.official_version, latest)
+        self.assertEqual(selected.data.version, latest)
+        assets.catalog.assert_awaited_once_with(Release(latest))
+
     async def test_official_failure_leaves_existing_files(self):
         before = self.names.read_bytes(), self.profiles.read_bytes()
         self.assets.catalog.side_effect = TimeoutError
@@ -140,7 +217,7 @@ class FilesTest(unittest.IsolatedAsyncioTestCase):
         child = "manifest/masterdata_assetmanifest"
         digest = "a" * 32
         pool_digest = "b" * 16
-        raw = json.dumps({"data": {"required_manifest_ver": str(VERSION),
+        raw = json.dumps({"data": {"manifest_ver": str(VERSION),
                                    "resource": ["example.com/client_ob_771/"]}}).encode()
         self.assertEqual(parse_release(raw), release)
         request = Mock(side_effect=lambda url, **_: {
@@ -249,6 +326,9 @@ class RuntimeTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, {name: plugin, package.__name__: package, "hoshino": hoshino, "nonebot": nonebot,
                                       chara.__name__: chara, data.__name__: data, service.__name__: service}):
             spec.loader.exec_module(plugin)
+            report = plugin.describe({"version": VERSION, "client_version": "13.2.1", "official_version": None})
+            self.assertIn(f"资源版本：{VERSION}", report)
+            self.assertIn("查询用客户端版本：13.2.1，官服资源版本：未确认", report)
             plugin.refresh_runtime(SimpleNamespace(names={1002: ["NEW"]}, profiles={1002: {"名字": "NEW"}}))
             self.assertIs(names, data.CHARA_NAME)
             self.assertIs(profiles, data.CHARA_PROFILE)

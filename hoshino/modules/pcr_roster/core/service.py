@@ -1,11 +1,22 @@
 import asyncio
+import ast
 import os
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
 from .catalog import Catalog, load_files, merge_catalog, read_autopcr_data, read_catalog, save_files
-from .official import OfficialAssets, Release
+from .official import DEFAULT_APP_VERSION, MaintenanceError, OfficialAssets, Release
+
+
+APP_VERSION = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}")
+
+
+def version_parts(version):
+    if isinstance(version, str) and APP_VERSION.fullmatch(version):
+        return tuple(map(int, version.split(".")))
+    return ()
 
 
 def optional_path(env, default):
@@ -29,6 +40,31 @@ class AutopcrFiles:
                 return read_autopcr_data(path)
         return Catalog()
 
+    def client_version(self):
+        try:
+            with (self.cache / "version.txt").open(encoding="utf-8") as stream:
+                contents = stream.read(65)
+                cached = contents.strip() if len(contents) <= 64 else ""
+        except (OSError, UnicodeError):
+            cached = ""
+
+        default = ""
+        for path in (self.root / "autopcr/constants.py", self.root / "constants.py"):
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError, SyntaxError):
+                continue
+            for node in reversed(tree.body):
+                if isinstance(node, ast.Assign) and any(
+                    isinstance(target, ast.Name) and target.id == "DEFAULT_APP_VERSION" for target in node.targets
+                ):
+                    if isinstance(node.value, ast.Constant):
+                        default = node.value.value
+                    break
+            if version_parts(default):
+                break
+        return max((cached, default, DEFAULT_APP_VERSION), key=version_parts)
+
 
 def cached_catalog(directory, pattern, prefix, source):
     candidates = [(int(version), path) for path in directory.glob(pattern)
@@ -47,6 +83,8 @@ class Selection:
     aliases: Catalog
     release: Release | None
     note: str = ""
+    client_version: str = DEFAULT_APP_VERSION
+    official_version: int | None = None
 
 
 class RosterService:
@@ -62,15 +100,19 @@ class RosterService:
                 static = self.autopcr.static_catalog()
             except (OSError, ValueError, TypeError, SyntaxError):
                 static = Catalog()
-            return (static, cached_catalog(self.autopcr.cache / "db", "*.db", "", "autopcr 主数据库"),
+            return (self.autopcr.client_version(), static,
+                    cached_catalog(self.autopcr.cache / "db", "*.db", "", "autopcr 主数据库"),
                     cached_catalog(self.state, "master-*.db", "master-", "官服主数据库缓存"))
 
-        static, autopcr, official_cache = await asyncio.to_thread(read_local)
+        client_version, static, autopcr, official_cache = await asyncio.to_thread(read_local)
         release, note = None, ""
         try:
-            release = await self.assets.current()
+            release = await self.assets.current(client_version=client_version)
+        except MaintenanceError as error:
+            note = f"无法确认官服版本：{error}"
         except Exception as error:
             note = f"无法确认官服版本（{type(error).__name__}）"
+        official_version = release.version if release else None
 
         if release and autopcr.version >= release.version:
             selected = autopcr
@@ -80,7 +122,7 @@ class RosterService:
             try:
                 selected = await self.assets.catalog(release)
             except Exception as error:
-                note = f"官服更新失败（{type(error).__name__}），使用可用缓存"
+                note = f"官服更新失败（{type(error).__name__}）"
                 selected = max((autopcr, official_cache), key=lambda data: data.version)
         else:
             selected = max((autopcr, official_cache), key=lambda data: data.version)
@@ -88,10 +130,14 @@ class RosterService:
         if not selected.names:
             if not static.names:
                 raise RuntimeError(note or "没有可用的角色数据")
-            return Selection(static, Catalog(), release, note or "主数据库不可用，仅使用 autopcr 静态资料")
+            reason = note or "主数据库不可用"
+            return Selection(static, Catalog(), release, f"{reason}；使用 {static.source}",
+                             client_version, official_version)
+        if note:
+            note = f"{note}；使用本地 {selected.source}（资源版本 {selected.version}）"
         if (not release or selected.version != release.version) and selected.version:
             release = self.assets.cached_release(selected.version)
-        return Selection(selected, static, release, note)
+        return Selection(selected, static, release, note, client_version, official_version)
 
     async def sync(self):
         selected = await self.select()
