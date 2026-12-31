@@ -7,7 +7,8 @@ APP_VERSION_FILE: Final = os.path.join(CACHE_DIR, "app_version.txt")
 MANIFEST_VERSION_FILE: Final = os.path.join(CACHE_DIR, "manifest_version.txt")
 
 
-DEFAULT_VERSION: Final = "11.4.0"
+# CN client version only; the current database is selected by manifest_ver.
+DEFAULT_VERSION: Final = "12.6.1"
 
 
 def _load_version_text(path: str) -> Optional[str]:

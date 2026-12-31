@@ -44,8 +44,8 @@ async def cmd_data_status(bot, ev):
     lines = [f"本地数据库版本：{db.ver or '未初始化'}"]
     if db.db_size:
         lines.append(f"数据库大小：{db.db_size // 1024} KB")
-    if status.get("required_manifest_ver"):
-        lines.append(f"服务器版本：{status['required_manifest_ver']}")
+    if status.get("manifest_ver"):
+        lines.append(f"服务器版本：{status['manifest_ver']}")
     await bot.send(ev, "\n".join(lines))
 
 

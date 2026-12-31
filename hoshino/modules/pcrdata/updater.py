@@ -8,18 +8,18 @@ PCR 数据更新调度器。
 import asyncio
 import logging
 import os
+import re
 import sys
 from typing import Optional
 
-from .constants import save_app_version, save_manifest_version
-from .pcrclient import pcrclient
+from . import constants
+from .maintenance import fetch_maintenance_status
 
 
 def _get_logger(logger: Optional[logging.Logger] = None) -> logging.Logger:
     return logger or logging.getLogger(__name__)
 
 
-_pcrclient = pcrclient()
 _last_status: dict = {}
 
 
@@ -28,40 +28,20 @@ def get_cached_status() -> dict:
 
 
 async def fetch_manifest_ver() -> str:
-    """POST source_ini/get_maintenance_status，返回 required_manifest_ver 字符串。
-
-    样例：
-    {
-        'json': 1,
-        'encrypt': 0,
-        'res_ver': '10002200',
-        'res_http_type': 0,
-        'node_type': 0,
-        'silence_download_size': 5,
-        'resource': ['l1-prod-patch-gzlj.bilibiligame.net/client_ob_771/', 'l3-prod-patch-gzlj.bilibiligame.net/client_ob_771/', 'l4-prod-patch-gzlj.bilibiligame.net/client_ob_771/'],
-        'execl_ver': '1.0.0',
-        'res_key': 'd145b29050641dac2f8b19df0afe0e59',
-        'start_time': '2026-03-16 11:00:00',
-        'manifest_ver': '202603131142',
-        'required_manifest_ver': '202603131142',
-        'movie_ver': '202603161053',
-        'sound_ver': '202603161053',
-        'patch_ver': '202603121042',
-        'login_stop': 0,
-        'APP-VER': '11.4.0' // appended
-    }
-    """
-    manifest = await _pcrclient.get_maintenance_status()
-
+    """Return the published master database version from the CN endpoint."""
+    candidates = (constants.APP_VERSION, constants.DEFAULT_VERSION)
+    versions = (version for version in candidates if re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", version))
+    client_version = max(versions, key=lambda version: tuple(map(int, version.split("."))))
+    manifest = await asyncio.to_thread(fetch_maintenance_status, client_version)
+    # required_manifest_ver is for the game session. Using it here can leave
+    # the database on an older revision even when the check itself succeeds.
+    manifest_ver = str(manifest.get("manifest_ver") or "")
+    if not re.fullmatch(r"[0-9]{8,18}", manifest_ver) or not int(manifest_ver):
+        raise ValueError("维护接口未返回有效资源版本 manifest_ver")
     _last_status.clear()
     _last_status.update(manifest)
-    if "APP-VER" in manifest:
-        save_app_version(manifest["APP-VER"])
-    if "required_manifest_ver" in manifest:
-        manifest_ver = str(manifest["required_manifest_ver"])
-        save_manifest_version(manifest_ver)
-        return manifest_ver
-    raise ValueError(f"manifest_ver not found in response: {manifest}")
+    constants.save_manifest_version(manifest_ver)
+    return manifest_ver
 
 
 async def check_and_update(
